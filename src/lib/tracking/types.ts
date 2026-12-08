@@ -144,6 +144,43 @@ function isPoint(
   );
 }
 
+
+const PUBLIC_GPS_MAX_AGE_MS = 60_000;
+const PUBLIC_GPS_FUTURE_SKEW_MS = 5_000;
+
+const TRACKABLE_TRIP_STATUSES = new Set([
+  'MATCHED',
+  'DRIVER_ARRIVED',
+  'IN_PROGRESS',
+]);
+
+function hasFreshPublicDriverLocation(
+  data: TrackingSnapshot,
+): boolean {
+  if (
+    !data.location_available ||
+    !data.driver_location ||
+    !TRACKABLE_TRIP_STATUSES.has(data.trip_status)
+  ) {
+    return false;
+  }
+
+  const timestamp = Date.parse(
+    data.driver_location.updated_at,
+  );
+
+  if (!Number.isFinite(timestamp)) {
+    return false;
+  }
+
+  const ageMs = Date.now() - timestamp;
+
+  return (
+    ageMs >= -PUBLIC_GPS_FUTURE_SKEW_MS &&
+    ageMs <= PUBLIC_GPS_MAX_AGE_MS
+  );
+}
+
 /**
  * Whitelist only permitted public fields.
  *
@@ -152,6 +189,9 @@ function isPoint(
 export function toPublicSnapshot(
   data: TrackingSnapshot,
 ): TrackingSnapshot {
+  const showDriverLocation =
+  hasFreshPublicDriverLocation(data);
+
   return {
     trip_status: data.trip_status,
 
@@ -165,8 +205,7 @@ export function toPublicSnapshot(
     })),
 
     driver_location:
-      data.location_available &&
-      data.driver_location
+      showDriverLocation && data.driver_location
         ? {
             latitude:
               data.driver_location.latitude,
@@ -179,10 +218,7 @@ export function toPublicSnapshot(
           }
         : null,
 
-    location_available: Boolean(
-      data.location_available &&
-      data.driver_location,
-    ),
+    location_available: showDriverLocation,
 
     expires_at: data.expires_at,
 
